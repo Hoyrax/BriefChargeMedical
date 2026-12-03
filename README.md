@@ -45,8 +45,7 @@ BriefChargeMedical
 │   └── 01_eda.ipynb                # Carnet d'Analyse Exploratoire des Données (EDA)
 │
 ├── reports/
-│   └── figures/
-│       └── insurance.csv           # Graphiques de représentations
+│   └── figures/                    # Graphiques de représentations
 │ 
 ├── README.md
 ├── requirements.txt
