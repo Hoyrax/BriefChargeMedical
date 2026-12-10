@@ -1,4 +1,6 @@
 from pathlib import Path
+import matplotlib.pyplot as plt
+import seaborn as sns
 
 import numpy as np
 import pandas as pd
@@ -9,7 +11,7 @@ from sklearn.metrics import mean_squared_error
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-# Configuration générale de la page Streamlit
+# Configuration de la page Streamlit
 st.set_page_config(
     page_title="Prédiction des charges médicales",
     page_icon="🩺",
@@ -29,7 +31,7 @@ def charger_et_entrainer_modele():
     sans fuite de données, entraîne la baseline LinearRegression et retourne
     le modèle, le préprocesseur et la RMSE calculée sur le jeu de test.
     """
-    # Adapte le chemin si tu places ce fichier dans src/ (ex. Path(__file__).resolve().parent.parent / "data/raw/insurance.csv")
+    
     chemin_csv = Path("data/raw/insurance.csv")
     if not chemin_csv.exists():
         chemin_csv = Path("../data/raw/insurance.csv")
@@ -76,10 +78,8 @@ def charger_et_entrainer_modele():
 # Chargement mis en cache pour éviter de réentraîner à chaque clic
 modele, preprocesseur, rmse_test = charger_et_entrainer_modele()
 
-# ==============================================================================
 # EN-TÊTE DE LA MINI-APP
-# ==============================================================================
-st.title("🩺 Prédiction des charges médicales — Mini-app")
+st.title(" Prédiction des charges médicales — Mini-app")
 st.markdown(
     "Estimez les **charges médicales** (`charges`) d'un profil assuré à partir de notre modèle "
     "baseline (**Régression Linéaire**, Semaine 2), avec un intervalle d'erreur approximatif "
@@ -87,9 +87,9 @@ st.markdown(
 )
 st.divider()
 
-# ==============================================================================
+
 # FORMULAIRE UTILISATEUR
-# ==============================================================================
+
 st.subheader("1. Renseigner le profil de l'assuré")
 
 with st.form("formulaire_prediction"):
@@ -142,9 +142,131 @@ with st.form("formulaire_prediction"):
 
     soumis = st.form_submit_button("Calculer l'estimation", type="primary")
 
-# ==============================================================================
+
+ # Insertion Graphiques compacts pour situer la prédiction et les erreurs
+@st.cache_data
+def charger_donnees_graphiques():
+    """Charge les données nettoyées de la Semaine 2 pour l'affichage compact."""
+    chemin_csv = Path("data/raw/insurance.csv")
+    if not chemin_csv.exists():
+        chemin_csv = Path("../data/raw/insurance.csv")
+
+    df = pd.read_csv(chemin_csv).drop_duplicates().copy()
+    df["profil_bmi"] = np.where(df["bmi"] >= 30, "BMI >= 30", "BMI < 30")
+    return df
+def afficher_graphiques_compacts(df_ref, age, bmi, smoker, estimation, rmse_val):
+    """Affiche 3 graphiques compacts côte à côte pour situer la prédiction et le modèle."""
+    sns.set_theme(style="whitegrid")
+    st.subheader("Graphiques de repère (compacts)")
+
+    g1, g2, g3 = st.columns(3)
+
+    # 1. Position du profil estimé sur Charges vs BMI (selon tabagisme)
+    with g1:
+        fig, ax = plt.subplots(figsize=(5.5, 3.2))
+        sns.scatterplot(
+            data=df_ref,
+            x="bmi",
+            y="charges",
+            hue="smoker",
+            alpha=0.35,
+            s=20,
+            palette={"no": "#2b6cb0", "yes": "#e53e3e"},
+            ax=ax,
+        )
+        ax.errorbar(
+            x=bmi,
+            y=estimation,
+            yerr=rmse_val,
+            fmt="o",
+            color="#111827",
+            ecolor="#111827",
+            elinewidth=1.6,
+            capsize=3.5,
+            markersize=6.5,
+            zorder=5,
+            label="Profil (± RMSE)",
+        )
+        ax.set_title("Estimation vs IMC & tabagisme", fontsize=9.5, fontweight="bold")
+        ax.set_xlabel("IMC (bmi)", fontsize=8)
+        ax.set_ylabel("Charges", fontsize=8)
+        ax.tick_params(labelsize=7.5)
+        ax.legend(fontsize=7, loc="upper left", frameon=True)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+    # 2. MAE de référence par segment (smoker x profil_bmi)
+    with g2:
+        df_mae_seg = pd.DataFrame(
+            [
+                {"smoker": "no", "profil_bmi": "BMI < 30", "mae": 2017.05},
+                {"smoker": "no", "profil_bmi": "BMI >= 30", "mae": 3379.39},
+                {"smoker": "yes", "profil_bmi": "BMI < 30", "mae": 8694.60},
+                {"smoker": "yes", "profil_bmi": "BMI >= 30", "mae": 9261.88},
+            ]
+        )
+
+        fig, ax = plt.subplots(figsize=(5.5, 3.2))
+        sns.barplot(
+            data=df_mae_seg,
+            x="smoker",
+            y="mae",
+            hue="profil_bmi",
+            palette=["#63b3ed", "#f6ad55"],
+            ax=ax,
+        )
+        ax.set_title("MAE baseline par segment (Test)", fontsize=9.5, fontweight="bold")
+        ax.set_xlabel("Statut fumeur", fontsize=8)
+        ax.set_ylabel("MAE moyenne", fontsize=8)
+        ax.tick_params(labelsize=7.5)
+        ax.legend(title="IMC", fontsize=7, title_fontsize=7.5, loc="upper left")
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+    # 3. Repère des erreurs globales (MAE vs RMSE) sur le jeu de test
+    with g3:
+        df_erreurs_globales = pd.DataFrame(
+            {
+                "Métrique": ["MAE (Test)", "RMSE (Test)"],
+                "Valeur": [4177.05, rmse_val],
+            }
+        )
+
+        fig, ax = plt.subplots(figsize=(5.5, 3.2))
+        bars = ax.bar(
+            df_erreurs_globales["Métrique"],
+            df_erreurs_globales["Valeur"],
+            color=["#3182ce", "#dd6b20"],
+            width=0.5,
+        )
+        for bar in bars:
+            hauteur = bar.get_height()
+            ax.annotate(
+                f"{hauteur:,.0f}",
+                xy=(bar.get_x() + bar.get_width() / 2, hauteur),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=7.5,
+                fontweight="bold",
+            )
+        ax.set_ylim(0, max(4177.05, rmse_val) * 1.2)
+        ax.set_title("Erreur globale (R² = 0,81)", fontsize=9.5, fontweight="bold")
+        ax.set_ylabel("Montant (charges)", fontsize=8)
+        ax.tick_params(labelsize=7.5)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+
+
+
+
 # RÉSULTATS, INTERVALLE D'ERREUR, FEATURES ENTRÉES & EXPLICATION SIMPLE
-# ==============================================================================
+
 if soumis:
     # Construction d'un DataFrame d'une ligne avec exactement les colonnes attendues
     df_entree = pd.DataFrame(
@@ -181,11 +303,11 @@ if soumis:
         f"entre **{borne_basse:,.2f}** et **{borne_haute:,.2f}**."
     )
 
-    # Affichage clair des features entrées
+    # Affichage des features entrées
     st.subheader("3. Features entrées")
     st.dataframe(df_entree, use_container_width=True, hide_index=True)
 
-    # Explication simple et transparente de la prédiction
+    # Explication de la prédiction
     st.subheader("4. Explication simple de l'estimation")
 
     points_cles = []
@@ -224,3 +346,5 @@ if soumis:
         "Note : cet intervalle (± RMSE) est un ordre de grandeur approximatif issu du modèle baseline "
         "additif de la Semaine 2, pas un intervalle de confiance statistique formel."
     )
+    df_ref = charger_donnees_graphiques()
+    afficher_graphiques_compacts(df_ref, age, float(bmi), smoker, estimation, rmse_test)
