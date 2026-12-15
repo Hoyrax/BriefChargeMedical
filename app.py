@@ -1,350 +1,313 @@
 from pathlib import Path
-import matplotlib.pyplot as plt
-import seaborn as sns
-
+import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
-from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_squared_error
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.inspection import permutation_importance
 
-# Configuration de la page Streamlit
+
+# ==============================================================================
+# 1. CONFIGURATION GÉNÉRALE DE LA PAGE
+# ==============================================================================
 st.set_page_config(
-    page_title="Prédiction des charges médicales",
+    page_title="BriefChargeMedical — Estimation & Explicabilité (v2)",
     page_icon="🩺",
     layout="wide",
 )
 
-RANDOM_SEED = 42
-COLS_NUM = ["age", "bmi", "children"]
-COLS_CAT = ["sex", "smoker", "region"]
-TARGET_COL = "charges"
+
+# ==============================================================================
+# 2. FONCTIONS DE CHARGEMENT (MISE EN CACHE)
+# ==============================================================================
+def trouver_fichier(candidats: list[Path]) -> Path | None:
+    """Retourne le premier chemin existant parmi une liste de candidats."""
+    return next((p for p in candidats if p.exists()), None)
+
+def add_smoker_bmi_interaction(df_in):
+    """Ajoute l'interaction numérique entre le statut fumeur (1/0) et le BMI."""
+    df_out = df_in.copy()
+    is_smoker = (df_out["smoker"].astype(str).str.lower() == "yes").astype(float)
+    df_out["smoker_x_bmi"] = is_smoker * df_out["bmi"]
+    return df_out
 
 
 @st.cache_resource
-def charger_et_entrainer_modele():
-    """
-    Charge le dataset insurance.csv, applique le prétraitement de la Semaine 2
-    sans fuite de données, entraîne la baseline LinearRegression et retourne
-    le modèle, le préprocesseur et la RMSE calculée sur le jeu de test.
-    """
-    
-    chemin_csv = Path("data/raw/insurance.csv")
-    if not chemin_csv.exists():
-        chemin_csv = Path("../data/raw/insurance.csv")
-
-    df = pd.read_csv(chemin_csv)
-
-    # Décision de la Semaine 2 : suppression de l'unique doublon exact
-    df_clean = df.drop_duplicates().copy()
-
-    X = df_clean[COLS_NUM + COLS_CAT]
-    y = df_clean[TARGET_COL]
-
-    # Split reproductible 80% train / 20% test
-    X_train, X_test, y_train, y_test = train_test_split(
-        X,
-        y,
-        test_size=0.2,
-        random_state=RANDOM_SEED,
-    )
-
-    # Prétraitement ajusté uniquement sur X_train
-    preprocesseur = ColumnTransformer(
-        transformers=[
-            ("num", StandardScaler(), COLS_NUM),
-            ("cat", OneHotEncoder(drop="first", handle_unknown="ignore", sparse_output=False), COLS_CAT),
-        ],
-        remainder="drop",
-    )
-
-    X_train_prep = preprocesseur.fit_transform(X_train)
-    X_test_prep = preprocesseur.transform(X_test)
-
-    # Modèle baseline : Régression Linéaire
-    modele = LinearRegression()
-    modele.fit(X_train_prep, y_train)
-
-    # Calcul de la RMSE sur le jeu de test pour l'intervalle d'erreur approximatif
-    y_pred_test = modele.predict(X_test_prep)
-    rmse_test = float(np.sqrt(mean_squared_error(y_test, y_pred_test)))
-
-    return modele, preprocesseur, rmse_test
+def charger_artefact_modele():
+    """Charge le pipeline scikit-learn sérialisé avec joblib."""
+    candidats = [
+        Path("notebooks/models/best_insurance_pipeline.joblib"),
+        Path("../models/best_insurance_pipeline.joblib"),
+        Path("best_insurance_pipeline.joblib"),
+    ]
+    chemin = trouver_fichier(candidats)
+    if chemin is None:
+        return None, None
+    return joblib.load(chemin), chemin
 
 
-# Chargement mis en cache pour éviter de réentraîner à chaque clic
-modele, preprocesseur, rmse_test = charger_et_entrainer_modele()
-
-# EN-TÊTE DE LA MINI-APP
-st.title(" Prédiction des charges médicales — Mini-app")
-st.markdown(
-    "Estimez les **charges médicales** (`charges`) d'un profil assuré à partir de notre modèle "
-    "baseline (**Régression Linéaire**, Semaine 2), avec un intervalle d'erreur approximatif "
-    "basé sur la **RMSE** du jeu de test."
-)
-st.divider()
 
 
-# FORMULAIRE UTILISATEUR
-
-st.subheader("1. Renseigner le profil de l'assuré")
-
-with st.form("formulaire_prediction"):
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        age = st.number_input(
-            "Âge (`age`)",
-            min_value=18,
-            max_value=100,
-            value=35,
-            step=1,
-            help="Âge du bénéficiaire principal (en années).",
-        )
-        sex = st.selectbox(
-            "Sexe (`sex`)",
-            options=["female", "male"],
-            index=0,
-        )
-
-    with col2:
-        bmi = st.number_input(
-            "IMC (`bmi`)",
-            min_value=10.0,
-            max_value=65.0,
-            value=27.5,
-            step=0.1,
-            format="%.2f",
-            help="Indice de Masse Corporelle (un IMC >= 30 correspond au seuil d'obésité).",
-        )
-        children = st.number_input(
-            "Nombre d'enfants (`children`)",
-            min_value=0,
-            max_value=10,
-            value=1,
-            step=1,
-        )
-
-    with col3:
-        smoker = st.selectbox(
-            "Statut fumeur (`smoker`)",
-            options=["no", "yes"],
-            index=0,
-        )
-        region = st.selectbox(
-            "Région (`region`)",
-            options=["northeast", "northwest", "southeast", "southwest"],
-            index=0,
-        )
-
-    soumis = st.form_submit_button("Calculer l'estimation", type="primary")
 
 
- # Insertion Graphiques compacts pour situer la prédiction et les erreurs
 @st.cache_data
-def charger_donnees_graphiques():
-    """Charge les données nettoyées de la Semaine 2 pour l'affichage compact."""
-    chemin_csv = Path("data/raw/insurance.csv")
-    if not chemin_csv.exists():
-        chemin_csv = Path("../data/raw/insurance.csv")
-
-    df = pd.read_csv(chemin_csv).drop_duplicates().copy()
-    df["profil_bmi"] = np.where(df["bmi"] >= 30, "BMI >= 30", "BMI < 30")
+def charger_dataset_reference():
+    """Charge le dataset insurance.csv si présent pour contextualiser les prédictions."""
+    candidats = [
+        Path("data/raw/insurance.csv"),
+        Path("insurance.csv"),
+        Path("../data/insurance.csv"),
+        Path("../insurance.csv"),
+    ]
+    chemin = trouver_fichier(candidats)
+    if chemin is None:
+        return None
+    df = pd.read_csv(chemin).drop_duplicates().reset_index(drop=True)
+    if "charges" not in df.columns and "expenses" in df.columns:
+        df = df.rename(columns={"expenses": "charges"})
     return df
-def afficher_graphiques_compacts(df_ref, age, bmi, smoker, estimation, rmse_val):
-    """Affiche 3 graphiques compacts côte à côte pour situer la prédiction et le modèle."""
-    sns.set_theme(style="whitegrid")
-    st.subheader("Graphiques de repère (compacts)")
 
-    g1, g2, g3 = st.columns(3)
 
-    # 1. Position du profil estimé sur Charges vs BMI (selon tabagisme)
-    with g1:
-        fig, ax = plt.subplots(figsize=(5.5, 3.2))
-        sns.scatterplot(
-            data=df_ref,
-            x="bmi",
-            y="charges",
-            hue="smoker",
-            alpha=0.35,
-            s=20,
-            palette={"no": "#2b6cb0", "yes": "#e53e3e"},
-            ax=ax,
-        )
-        ax.errorbar(
-            x=bmi,
-            y=estimation,
-            yerr=rmse_val,
-            fmt="o",
-            color="#111827",
-            ecolor="#111827",
-            elinewidth=1.6,
-            capsize=3.5,
-            markersize=6.5,
-            zorder=5,
-            label="Profil (± RMSE)",
-        )
-        ax.set_title("Estimation vs IMC & tabagisme", fontsize=9.5, fontweight="bold")
-        ax.set_xlabel("IMC (bmi)", fontsize=8)
-        ax.set_ylabel("Charges", fontsize=8)
-        ax.tick_params(labelsize=7.5)
-        ax.legend(fontsize=7, loc="upper left", frameon=True)
-        fig.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close(fig)
+@st.cache_data
+def charger_log_experiences():
+    """Charge le journal experiments_log.csv s'il existe."""
+    candidats = [
+        Path("data/notebooks/experiments_log.csv"),
+        Path("../experiments_log.csv"),
+    ]
+    chemin = trouver_fichier(candidats)
+    if chemin is None:
+        return None
+    return pd.read_csv(chemin)
 
-    # 2. MAE de référence par segment (smoker x profil_bmi)
-    with g2:
-        df_mae_seg = pd.DataFrame(
-            [
-                {"smoker": "no", "profil_bmi": "BMI < 30", "mae": 2017.05},
-                {"smoker": "no", "profil_bmi": "BMI >= 30", "mae": 3379.39},
-                {"smoker": "yes", "profil_bmi": "BMI < 30", "mae": 8694.60},
-                {"smoker": "yes", "profil_bmi": "BMI >= 30", "mae": 9261.88},
-            ]
-        )
 
-        fig, ax = plt.subplots(figsize=(5.5, 3.2))
-        sns.barplot(
-            data=df_mae_seg,
-            x="smoker",
-            y="mae",
-            hue="profil_bmi",
-            palette=["#63b3ed", "#f6ad55"],
-            ax=ax,
-        )
-        ax.set_title("MAE baseline par segment (Test)", fontsize=9.5, fontweight="bold")
-        ax.set_xlabel("Statut fumeur", fontsize=8)
-        ax.set_ylabel("MAE moyenne", fontsize=8)
-        ax.tick_params(labelsize=7.5)
-        ax.legend(title="IMC", fontsize=7, title_fontsize=7.5, loc="upper left")
-        fig.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close(fig)
+def extraire_coefficients(pipeline):
+    """
+    Tente d'extraire les noms de features transformées et les coefficients
+    si l'estimateur final est un modèle linéaire (LinearRegression, Ridge, Lasso, ElasticNet).
+    """
+    if not hasattr(pipeline, "named_steps"):
+        return None
 
-    # 3. Repère des erreurs globales (MAE vs RMSE) sur le jeu de test
-    with g3:
-        df_erreurs_globales = pd.DataFrame(
-            {
-                "Métrique": ["MAE (Test)", "RMSE (Test)"],
-                "Valeur": [4177.05, rmse_val],
-            }
-        )
+    regressor = pipeline.named_steps.get("regressor")
+    preprocessor = pipeline.named_steps.get("preprocessor")
 
-        fig, ax = plt.subplots(figsize=(5.5, 3.2))
-        bars = ax.bar(
-            df_erreurs_globales["Métrique"],
-            df_erreurs_globales["Valeur"],
-            color=["#3182ce", "#dd6b20"],
-            width=0.5,
-        )
-        for bar in bars:
-            hauteur = bar.get_height()
-            ax.annotate(
-                f"{hauteur:,.0f}",
-                xy=(bar.get_x() + bar.get_width() / 2, hauteur),
-                xytext=(0, 3),
-                textcoords="offset points",
-                ha="center",
-                va="bottom",
-                fontsize=7.5,
-                fontweight="bold",
+    if regressor is None or not hasattr(regressor, "coef_"):
+        return None
+
+    coef = np.ravel(regressor.coef_)
+    feature_names = None
+
+    if preprocessor is not None and hasattr(preprocessor, "get_feature_names_out"):
+        try:
+            feature_names = list(preprocessor.get_feature_names_out())
+        except Exception:
+            feature_names = None
+
+    if feature_names is None or len(feature_names) != len(coef):
+        feature_names = [f"feature_{i}" for i in range(len(coef))]
+
+    df_coef = pd.DataFrame({
+        "feature": feature_names,
+        "coefficient": coef,
+        "abs_coef": np.abs(coef),
+    }).sort_values("abs_coef", ascending=False)
+
+    return df_coef
+
+
+# ==============================================================================
+# 3. CHARGEMENT DES RESSOURCES & NAVIGATION
+# ==============================================================================
+artefact, chemin_modele = charger_artefact_modele()
+df_ref = charger_dataset_reference()
+df_logs = charger_log_experiences()
+
+st.sidebar.title("Navigation — Streamlit v2")
+page = st.sidebar.radio(
+    "Choisir une page :",
+    ["1. Prédiction", "2. Explication / Limites"],
+)
+
+st.sidebar.markdown("---")
+if artefact is not None:
+    st.sidebar.success(f"Modèle chargé : `{artefact.get('model_name', 'Pipeline')}`")
+    st.sidebar.caption(f"Fichier : `{chemin_modele}`")
+else:
+    st.sidebar.error(
+        "Modèle `best_insurance_pipeline.joblib` introuvable. "
+        "Exécutez d'abord l'entraînement Semaine 3 pour générer `models/best_insurance_pipeline.joblib`."
+    )
+
+
+# ==============================================================================
+# 4. PAGE 1 : PRÉDICTION
+# ==============================================================================
+if page == "1. Prédiction":
+    st.title("Simulation de charges médicales annuelles")
+    st.markdown(
+        "Renseignez le profil de l'assuré pour obtenir une estimation issue du **Pipeline scikit-learn** "
+        "optimisé en validation croisée."
+    )
+
+    if artefact is None:
+        st.warning("Aucun modèle sérialisé n'a été détecté. Lancez d'abord votre script d'entraînement Semaine 3.")
+        st.stop()
+
+    pipeline = artefact["pipeline"]
+    feature_cols = artefact.get("feature_columns", ["age", "sex", "bmi", "children", "smoker", "region"])
+    metrics = artefact.get("metrics", {})
+
+    col_form, col_res = st.columns([1.15, 1], gap="large")
+
+    with col_form:
+        st.subheader("Profil de l'assuré")
+        with st.form("formulaire_prediction"):
+            age = st.slider("Âge (années)", min_value=18, max_value=100, value=35, step=1)
+            sex = st.selectbox("Sexe", options=["female", "male"], format_func=lambda x: "Femme" if x == "female" else "Homme")
+            bmi = st.slider("IMC / BMI (kg/m²)", min_value=12.0, max_value=60.0, value=26.5, step=0.1)
+            children = st.slider("Nombre d'enfants à charge", min_value=0, max_value=8, value=1, step=1)
+            smoker = st.selectbox("Statut tabagique", options=["no", "yes"], format_func=lambda x: "Non-fumeur" if x == "no" else "Fumeur")
+            region = st.selectbox(
+                "Région",
+                options=["northeast", "northwest", "southeast", "southwest"],
             )
-        ax.set_ylim(0, max(4177.05, rmse_val) * 1.2)
-        ax.set_title("Erreur globale (R² = 0,81)", fontsize=9.5, fontweight="bold")
-        ax.set_ylabel("Montant (charges)", fontsize=8)
-        ax.tick_params(labelsize=7.5)
-        fig.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close(fig)
 
+            submitted = st.form_submit_button("Calculer l'estimation", type="primary", use_container_width=True)
 
+    profil_dict = {
+        "age": age,
+        "sex": sex,
+        "bmi": bmi,
+        "children": children,
+        "smoker": smoker,
+        "region": region,
+    }
+    df_input = pd.DataFrame([profil_dict])[feature_cols]
+    pred_annuelle = float(pipeline.predict(df_input)[0])
+    pred_mensuelle = pred_annuelle / 12.0
 
-
-
-# RÉSULTATS, INTERVALLE D'ERREUR, FEATURES ENTRÉES & EXPLICATION SIMPLE
-
-if soumis:
-    # Construction d'un DataFrame d'une ligne avec exactement les colonnes attendues
-    df_entree = pd.DataFrame(
-        [
-            {
-                "age": age,
-                "sex": sex,
-                "bmi": float(bmi),
-                "children": children,
-                "smoker": smoker,
-                "region": region,
-            }
-        ]
-    )
-
-    # Transformation via le préprocesseur ajusté sur le train puis prédiction
-    X_entree_prep = preprocesseur.transform(df_entree)
-    estimation = float(modele.predict(X_entree_prep)[0])
-
-    # Intervalle d'erreur approximatif basé sur la RMSE (borné à 0 en bas)
-    borne_basse = max(0.0, estimation - rmse_test)
-    borne_haute = estimation + rmse_test
-
-    st.divider()
-    st.subheader("2. Estimation et intervalle d'erreur approximatif")
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Charges estimées", f"{estimation:,.2f}")
-    m2.metric("Borne basse approx. (- RMSE)", f"{borne_basse:,.2f}")
-    m3.metric("Borne haute approx. (+ RMSE)", f"{borne_haute:,.2f}")
-
-    st.info(
-        f"**Intervalle d'erreur approximatif (basé sur la RMSE test = {rmse_test:,.2f}) :** "
-        f"entre **{borne_basse:,.2f}** et **{borne_haute:,.2f}**."
-    )
-
-    # Affichage des features entrées
-    st.subheader("3. Features entrées")
-    st.dataframe(df_entree, use_container_width=True, hide_index=True)
-
-    # Explication de la prédiction
-    st.subheader("4. Explication simple de l'estimation")
-
-    points_cles = []
-    if smoker == "yes":
-        points_cles.append(
-            "Le profil est marqué comme **fumeur (`smoker = yes`)**, qui est le facteur qui fait "
-            "le plus augmenter les charges dans notre régression linéaire baseline."
+    with col_res:
+        st.subheader("Estimation prédite")
+        st.metric(
+            label="Charges annuelles estimées",
+            value=f"{pred_annuelle:,.2f} $",
+            delta=f"{pred_mensuelle:,.2f} $ / mois",
+            delta_color="off",
         )
+
+        if df_ref is not None and "charges" in df_ref.columns:
+            moyenne_dataset = float(df_ref["charges"].mean())
+            ecart_moyenne = pred_annuelle - moyenne_dataset
+            st.metric(
+                label="Écart vs moyenne du dataset",
+                value=f"{ecart_moyenne:+,.2f} $",
+                delta=f"Moyenne dataset : {moyenne_dataset:,.2f} $",
+                delta_color="off",
+            )
+
+        if metrics:
+            st.caption(
+                f"Performances du modèle retenu ({artefact.get('model_name')}) — "
+                f"Test R² : {metrics.get('Test_R2', 'N/A')} | "
+                f"Test MAE : {metrics.get('Test_MAE', 'N/A')} $ | "
+                f"Test RMSE : {metrics.get('Test_RMSE', 'N/A')} $"
+            )
+
+        st.markdown("#### Sensibilité rapide (effet du statut fumeur)")
+        profil_alt = dict(profil_dict)
+        profil_alt["smoker"] = "yes" if smoker == "no" else "no"
+        pred_alt = float(pipeline.predict(pd.DataFrame([profil_alt])[feature_cols])[0])
+
+        df_sens = pd.DataFrame({
+            "Scénario": [
+                f"Profil saisi ({'Fumeur' if smoker == 'yes' else 'Non-fumeur'})",
+                f"Alternative ({'Fumeur' if profil_alt['smoker'] == 'yes' else 'Non-fumeur'})",
+            ],
+            "Charges annuelles ($)": [round(pred_annuelle, 2), round(pred_alt, 2)],
+        })
+        st.bar_chart(df_sens.set_index("Scénario"))
+
+
+# ==============================================================================
+# 5. PAGE 2 : EXPLICATION / LIMITES
+# ==============================================================================
+elif page == "2. Explication / Limites":
+    st.title("Explicabilité du modèle & Limites méthodologiques")
+    st.markdown(
+        "Cette page présente ce qui pilote les prédictions du modèle, les diagnostics de résidus "
+        "et les limites à garder en tête avant toute utilisation métier."
+    )
+
+    if artefact is None:
+        st.warning("Aucun modèle sérialisé trouvé. Exécutez d'abord votre entraînement Semaine 3.")
+        st.stop()
+
+    pipeline = artefact["pipeline"]
+    feature_cols = artefact.get("feature_columns", ["age", "sex", "bmi", "children", "smoker", "region"])
+
+    # --- Bloc 1 : Coefficients ou Permutation Importance ---
+    st.subheader("1. Poids des variables & importance")
+    col_coef, col_perm = st.columns(2, gap="large")
+
+    with col_coef:
+        st.markdown("**Coefficients du régresseur (sur variables standardisées / encodées)**")
+        df_coef = extraire_coefficients(pipeline)
+        if df_coef is not None and not df_coef.empty:
+            st.dataframe(
+                df_coef[["feature", "coefficient"]].head(12),
+                use_container_width=True,
+                hide_index=True,
+            )
+            st.bar_chart(df_coef.set_index("feature")["coefficient"].head(10))
+        else:
+            st.info("Coefficients directs non applicables pour ce type d'estimateur.")
+
+    with col_perm:
+        st.markdown("**Permutation Importance (baisse de R² si la variable est mélangée)**")
+        if df_ref is not None and "charges" in df_ref.columns:
+            X_sample = df_ref[feature_cols].sample(min(300, len(df_ref)), random_state=42)
+            y_sample = df_ref.loc[X_sample.index, "charges"]
+            perm = permutation_importance(
+                pipeline, X_sample, y_sample, n_repeats=10, random_state=42, scoring="r2"
+            )
+            df_perm = pd.DataFrame({
+                "variable": feature_cols,
+                "importance_R2": np.round(perm.importances_mean, 4),
+            }).sort_values("importance_R2", ascending=False)
+
+            st.dataframe(df_perm, use_container_width=True, hide_index=True)
+            st.bar_chart(df_perm.set_index("variable")["importance_R2"])
+        else:
+            st.info("Ajoutez `insurance.csv` dans le dossier du projet pour calculer l'importance par permutation.")
+
+    # --- Bloc 2 : Diagnostic des résidus & Historique des runs ---
+    st.markdown("---")
+    st.subheader("2. Diagnostic des résidus & historique des modèles")
+
+    chemin_residus = trouver_fichier([
+        Path("diagnostic_residus.png"),
+        Path("../diagnostic_residus.png"),
+    ])
+    if chemin_residus is not None:
+        st.image(str(chemin_residus), caption="Analyse des résidus générée en Semaine 3", use_container_width=True)
     else:
-        points_cles.append(
-            "Le profil est **non-fumeur (`smoker = no`)**, ce qui maintient l'estimation de base "
-            "nettement plus basse qu'à profil équivalent fumeur."
+        st.info(
+            "Astuce : exécutez le script Semaine 3 pour générer `diagnostic_residus.png` et l'afficher ici automatiquement."
         )
 
-    if bmi >= 30:
-        points_cles.append(
-            f"L'IMC saisi (**{bmi:.2f}**) est **supérieur ou égal à 30** : l'IMC contribue "
-            "à la hausse des charges, et notre analyse d'erreurs de la Semaine 2 a montré que "
-            "le modèle additif simple peut sous-estimer certains profils cumulant **tabagisme et IMC élevé**."
-        )
-    else:
-        points_cles.append(
-            f"L'IMC saisi (**{bmi:.2f}**) est **inférieur à 30**."
-        )
+    if df_logs is not None and not df_logs.empty:
+        st.markdown("**Journal des expériences (`experiments_log.csv`)**")
+        st.dataframe(df_logs, use_container_width=True, hide_index=True)
 
-    points_cles.append(
-        f"L'**âge ({age} ans)** et le **nombre d'enfants ({children})** ajoutent un effet progressif "
-        f"dans ce modèle linéaire, tandis que le sexe (**{sex}**) et la région (**{region}**) "
-        "ont un impact plus limité."
+    # --- Bloc 3 : Limites & Risques métier ---
+    st.markdown("---")
+    st.subheader("3. Limites du modèle & précautions métier")
+
+    st.markdown(
+        """
+        * **Hétéroscédasticité des erreurs** : les écarts entre prédiction et réalité augmentent fortement sur les dossiers à coûts élevés (notamment chez les fumeurs avec IMC élevé), ce qui indique des effets non linéaires / d'interaction.
+        * **Variables médicales absentes** : le jeu de données ne contient ni antécédents médicaux, ni pathologies chroniques, ni volume de cigarettes fumées, ni niveau de couverture — une prédiction reste donc une estimation statistique indicative, pas une tarification actuarielle complète.
+        * **Biais potentiel et équité** : l'utilisation de variables comme l'âge, le sexe, l'IMC ou le statut tabagique dans une décision tarifaire soulève des enjeux réglementaires, éthiques et de transparence à encadrer.
+        * **Pistes d'amélioration (Roadmap)** : tester des modèles non linéaires (Random Forest, Gradient Boosting / HistGradientBoosting), modéliser explicitement l'interaction `smoker × bmi` ou `log(charges)`, et mettre en place un suivi de dérive des données en production.
+        """
     )
-
-    for point in points_cles:
-        st.markdown(f"- {point}")
-
-    st.caption(
-        "Note : cet intervalle (± RMSE) est un ordre de grandeur approximatif issu du modèle baseline "
-        "additif de la Semaine 2, pas un intervalle de confiance statistique formel."
-    )
-    df_ref = charger_donnees_graphiques()
-    afficher_graphiques_compacts(df_ref, age, float(bmi), smoker, estimation, rmse_test)

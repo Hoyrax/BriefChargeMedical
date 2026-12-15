@@ -4,3 +4,8 @@ Ridge,{'regressor__alpha': 1.0},4216.88,6112.97,0.7259,4193.89,5971.86,0.8059
 Lasso,{'regressor__alpha': 50.0},4215.72,6112.2,0.726,4223.72,6028.35,0.8022
 ElasticNet,"{'regressor__alpha': 0.01, 'regressor__l1_ratio': 0.8}",4224.12,6112.81,0.7259,4212.82,5989.94,0.8047
 Ridge + Interaction (smoker*bmi),{'alpha': 1.0},2999.43,4935.33,0.821,2821.46,4554.58,0.8871
+LinearRegression (Baseline),default,4206.69,6113.88,0.7258,4177.05,5956.34,0.8069
+Ridge,{'regressor__alpha': 1.0},4216.88,6112.97,0.7259,4193.89,5971.86,0.8059
+Lasso,{'regressor__alpha': 50.0},4215.72,6112.2,0.726,4223.72,6028.35,0.8022
+ElasticNet,"{'regressor__alpha': 0.01, 'regressor__l1_ratio': 0.8}",4224.12,6112.81,0.7259,4212.82,5989.94,0.8047
+Ridge + Interaction (smoker*bmi),{'alpha': 1.0},2999.43,4935.33,0.821,2821.46,4554.58,0.8871
