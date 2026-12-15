@@ -6,9 +6,9 @@ import streamlit as st
 from sklearn.inspection import permutation_importance
 
 
-# ==============================================================================
-# 1. CONFIGURATION GÉNÉRALE DE LA PAGE
-# ==============================================================================
+
+#  CONFIGURATION GÉNÉRALE DE LA PAGE
+
 st.set_page_config(
     page_title="BriefChargeMedical — Estimation & Explicabilité (v2)",
     page_icon="🩺",
@@ -16,9 +16,9 @@ st.set_page_config(
 )
 
 
-# ==============================================================================
-# 2. FONCTIONS DE CHARGEMENT (MISE EN CACHE)
-# ==============================================================================
+
+#  FONCTIONS DE CHARGEMENT (MISE EN CACHE)
+
 def trouver_fichier(candidats: list[Path]) -> Path | None:
     """Retourne le premier chemin existant parmi une liste de candidats."""
     return next((p for p in candidats if p.exists()), None)
@@ -115,9 +115,9 @@ def extraire_coefficients(pipeline):
     return df_coef
 
 
-# ==============================================================================
-# 3. CHARGEMENT DES RESSOURCES & NAVIGATION
-# ==============================================================================
+
+#  CHARGEMENT DES RESSOURCES & NAVIGATION
+
 artefact, chemin_modele = charger_artefact_modele()
 df_ref = charger_dataset_reference()
 df_logs = charger_log_experiences()
@@ -139,9 +139,9 @@ else:
     )
 
 
-# ==============================================================================
-# 4. PAGE 1 : PRÉDICTION
-# ==============================================================================
+
+#  PRÉDICTION
+
 if page == "1. Prédiction":
     st.title("Simulation de charges médicales annuelles")
     st.markdown(
@@ -228,9 +228,9 @@ if page == "1. Prédiction":
         st.bar_chart(df_sens.set_index("Scénario"))
 
 
-# ==============================================================================
-# 5. PAGE 2 : EXPLICATION / LIMITES
-# ==============================================================================
+
+#  EXPLICATION / LIMITES
+
 elif page == "2. Explication / Limites":
     st.title("Explicabilité du modèle & Limites méthodologiques")
     st.markdown(
@@ -280,7 +280,7 @@ elif page == "2. Explication / Limites":
         else:
             st.info("Ajoutez `insurance.csv` dans le dossier du projet pour calculer l'importance par permutation.")
 
-    # --- Bloc 2 : Diagnostic des résidus & Historique des runs ---
+    # Diagnostic des résidus & Historique des runs 
     st.markdown("---")
     st.subheader("2. Diagnostic des résidus & historique des modèles")
 
@@ -299,7 +299,7 @@ elif page == "2. Explication / Limites":
         st.markdown("**Journal des expériences (`experiments_log.csv`)**")
         st.dataframe(df_logs, use_container_width=True, hide_index=True)
 
-    # --- Bloc 3 : Limites & Risques métier ---
+    #  Limites & Risques métier 
     st.markdown("---")
     st.subheader("3. Limites du modèle & précautions métier")
 
