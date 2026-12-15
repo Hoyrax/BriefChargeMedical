@@ -285,7 +285,7 @@ elif page == "2. Explication / Limites":
     st.subheader("2. Diagnostic des résidus & historique des modèles")
 
     chemin_residus = trouver_fichier([
-        Path("diagnostic_residus.png"),
+        Path("notebooks/diagnostic_residus.png"),
         Path("../diagnostic_residus.png"),
     ])
     if chemin_residus is not None:
