@@ -1,0 +1,23 @@
+artifact_path: file:c:/Users/xavdx/Desktop/Brief medical/Brief_Medical/BriefChargeMedical/notebooks/mlruns/1/models/m-ed55a6fc862a4d6b915842b41cab03cc/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.14.7
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: pickle
+    sklearn_version: 1.9.1
+    skops_trusted_types: null
+mlflow_version: 3.18.1
+model_id: m-ed55a6fc862a4d6b915842b41cab03cc
+model_size_bytes: 3845
+model_uuid: m-ed55a6fc862a4d6b915842b41cab03cc
+prompts: null
+run_id: e2909a50907348a28f23a0c59590d7d2
+utc_time_created: '2026-12-17 07:46:29.289393'
