@@ -9,3 +9,7 @@ __pycache__/
 .vscode/
 
 .env
+
+
+notebooks/mlruns/
+mlflow_tracking.db
